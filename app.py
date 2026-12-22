@@ -7,6 +7,7 @@ st.set_page_config(page_title="Painel", layout="wide")
 
 DATA_PATH_REDITEC = "formulario.csv"
 DATA_PATH_CONVIDADOS = "convidados.csv"
+DATA_PATH_CREDENCIADOS = "respostas_inscricoes_credenciados.csv"
 
 MULTI_SELECT_COLS = {
     "O que mais busca nesta Reditec?": "Busca dos participantes",
@@ -28,12 +29,30 @@ INTEREST_COLS = {
 }
 
 
+# ==================== Credenciados ====================
+@st.cache_data
+def load_credenciados():
+    return pd.read_csv(DATA_PATH_CREDENCIADOS, encoding="utf-8-sig")
+
+
+@st.cache_data
+def emails_credenciados() -> set:
+    """E-mails (minúsculos, sem espaços) de quem foi credenciado, nas duas colunas de e-mail."""
+    df = load_credenciados()
+    emails = pd.concat([df["Email"], df["E-mail"]]).dropna().astype(str).str.strip().str.lower()
+    return set(emails)
+
+
 # ==================== Aba: Inscricoes ====================
-def render_Inscricoes():
+def render_Inscricoes(so_credenciados: bool = False):
     df_todos = pd.read_csv(DATA_PATH_CONVIDADOS, encoding="utf-8-sig", sep=";")
 
     # Só os convidados que já concluíram a inscrição
     df = df_todos[df_todos["Situação"] == "inscrito"].copy()
+
+    if so_credenciados:
+        email_norm = df["Email"].astype(str).str.strip().str.lower()
+        df = df[email_norm.isin(emails_credenciados())].copy()
 
     df["Dominio"] = df["Email"].str.split("@").str[1]
     df_if = df[df["Dominio"].str.startswith("if", na=False)]
@@ -41,7 +60,7 @@ def render_Inscricoes():
     st.title("Dashboard de Inscrições - REDITEC")
     st.write("Análise dos inscritos na REDITEC")
     total_inscritos = len(df)
-    st.metric("Total de inscritos", total_inscritos)
+    st.metric("Total de inscritos credenciados" if so_credenciados else "Total de inscritos", total_inscritos)
 
     st.subheader("Dados das inscrições")
     colunas_ocultas = ["Dominio", "ID", "Situação", "Data de Envio", "Data de Inscrição", "Data de Revogação"]
@@ -147,8 +166,8 @@ def pie_from_counts(counts: pd.Series, title: str, color_map: dict | None = None
     return fig
 
 
-def render_reditec():
-    df_raw = load_reditec_data()
+def render_reditec(so_credenciados: bool = False):
+    df_raw = load_credenciados() if so_credenciados else load_reditec_data()
  
     st.title("Dashboard Formulário de inscrições — Reditec")
  
@@ -217,10 +236,16 @@ def render_reditec():
  
  
 # ==================== App principal ====================
+st.sidebar.header("Evento")
+so_credenciados = st.sidebar.checkbox(
+    "Mostrar apenas credenciados",
+    help="Limita as duas abas às pessoas que constam na lista de credenciados do evento.",
+)
+
 tab_Inscricoes, tab_reditec = st.tabs(["Inscrições", "Formulário Reditec"])
 
 with tab_Inscricoes:
-    render_Inscricoes()
+    render_Inscricoes(so_credenciados)
 
 with tab_reditec:
-    render_reditec()
+    render_reditec(so_credenciados)
